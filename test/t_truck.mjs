@@ -1,0 +1,34 @@
+import { chromium } from 'playwright-core';
+import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
+import { mkdirSync } from 'node:fs';
+const file = resolve('../流浪地球-火种.html');
+const shots = resolve('./shots/v3'); mkdirSync(shots, { recursive: true });
+const browser = await chromium.launch({ executablePath: '/usr/local/bin/chromium', headless: true, args: ['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist','--window-size=1280,760'] });
+const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+const errors = [];
+page.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
+page.on('pageerror', e => errors.push('pageerror: ' + e.message));
+await page.goto(pathToFileURL(file).href, { waitUntil: 'load', timeout: 120000 });
+await page.waitForFunction(() => window.__app && window.__app.app.screen === 'title', null, { timeout: 120000 });
+await page.evaluate(() => { __app.playNow(1); });
+await page.waitForFunction(() => window.__app.app.screen === 'play' && window.__app.app.chapters[1], null, { timeout: 180000 });
+await page.waitForTimeout(2500);
+await page.screenshot({ path: resolve(shots, 'c2-start.png'), timeout: 120000 });
+const res = await page.evaluate(() => {
+  const g = __app.app.chapters[1]._debug; const S = g.S, keys = g.keys;
+  // 1) 右转测试：按右键，yaw 应减小（向右偏航）
+  const y0 = S.yaw; keys.up = true; keys.right = true;
+  for (let i = 0; i < 90; i++) g.physics(1 / 60);
+  const y1 = S.yaw; keys.right = false; keys.left = true;
+  for (let i = 0; i < 180; i++) g.physics(1 / 60);
+  const y2 = S.yaw; keys.left = false; keys.up = false;
+  for (let i = 0; i < 60; i++) g.physics(1 / 60);
+  g.snapCamera();
+  return { y0: +y0.toFixed(3), afterRight: +y1.toFixed(3), afterLeft: +y2.toFixed(3), yawDeltaRight: +(y1 - y0).toFixed(3), yawDeltaLeft: +(y2 - y1).toFixed(3), wheels: g.wheels.map(v => +v.toFixed(2)), rollDeg: +(S.roll * 57.3).toFixed(2), pitchDeg: +(S.pitch * 57.3).toFixed(2), v: +S.v.toFixed(1), dims: g.worldState.truckDims };
+});
+console.log(JSON.stringify(res));
+console.log('errors', errors);
+await page.waitForTimeout(2500);
+await page.screenshot({ path: resolve(shots, 'c2-after-drive.png'), timeout: 120000 });
+await browser.close();

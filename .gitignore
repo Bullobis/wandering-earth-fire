@@ -1,0 +1,5 @@
+node_modules/
+src/gen_assets.js
+*.log
+.DS_Store
+shots/

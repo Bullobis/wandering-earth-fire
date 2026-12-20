@@ -1,0 +1,17 @@
+{
+  "name": "wandering-earth-fire",
+  "version": "1.0.0",
+  "description": "\u6d41\u6d6a\u5730\u7403\uff1a\u706b\u79cd \u2014\u2014 \u56db\u5e55\u540c\u4eba 3D \u7f51\u9875\u6e38\u620f\uff08three.js \u5355\u6587\u4ef6\u6784\u5efa\uff09",
+  "main": "build.mjs",
+  "scripts": {
+    "build": "node build.mjs docs/index.html"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "esbuild": "^0.25.10",
+    "playwright-core": "^1.55.1",
+    "three": "^0.180.0"
+  }
+}

@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#05080f">
+<title>流浪地球：火种 · 四幕同人游戏</title>
+<style>/*__CSS__*/</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<button id="muteBtn" class="ghost-btn" aria-label="声音开关">声音 开</button>
+
+<!-- 加载 -->
+<div id="loading">
+  <div class="ld-box">
+    <div class="ld-title">流浪地球<span>：火种</span></div>
+    <div class="bar"><i id="ldFill"></i></div>
+    <div class="ld-txt" id="ldTxt">正在装载 3D 资产…</div>
+  </div>
+</div>
+
+<!-- 标题 -->
+<div id="title" class="overlay hidden">
+  <div class="tt-wrap">
+    <div class="tt-kicker">个人娱乐 · 非商业同人作品</div>
+    <h1>流浪地球<span>：火种</span></h1>
+    <p class="tt-sub">四幕互动短篇 —— 行星发动机 · 冰原运载 · 太空电梯 · 空间站</p>
+    <div class="tt-actions"><button id="startStoryBtn" class="primary big">开始故事</button></div>
+    <div class="tt-chapters" id="chapterList"></div>
+    <p class="tt-note">复用了四个现成的《流浪地球》还原项目代码与 3D 资产（planet-engine、SpaceElevator、wandering-earth-3-blender-assets、earth-longtake；非官方授权，仅个人学习娱乐，请勿商用）。素材来源见结局致谢。</p>
+  </div>
+</div>
+
+<!-- 剧情卡 -->
+<div id="story" class="overlay hidden">
+  <div class="story-card">
+    <div class="story-act" id="storyAct">第一幕</div>
+    <h2 id="storyTitle">行星发动机</h2>
+    <div class="story-body" id="storyBody"></div>
+    <div class="story-tip" id="storyTip"></div>
+    <button id="storyBtn" class="primary big">继续</button>
+  </div>
+</div>
+
+<!-- 第一幕 HUD -->
+<div id="hud1" class="hud hidden">
+  <div class="h1-top">
+    <div class="h1-obj">
+      <div class="h1-objhead">
+        <div class="hud-label">第一幕 · 行星发动机 017 号机组 · 遥测异常</div>
+        <button id="h1toggle" class="h1-toggle" type="button">故障 0/3 ▾</button>
+      </div>
+      <ul id="h1list"></ul>
+    </div>
+    <div class="h1-tools">
+      <button id="h1explode" class="act-btn">拆解整机</button>
+      <button id="h1ignite" class="act-btn primary" disabled>执行重聚变点火</button>
+    </div>
+  </div>
+  <div id="h1info" class="h1-info hidden">
+    <div class="h1-head"><b id="h1label"></b><span id="h1en"></span><em id="h1badge" class="badge"></em></div>
+    <p id="h1desc"></p>
+    <div id="h1specs" class="h1-specs"></div>
+  </div>
+  <div id="h1seq" class="h1-seq hidden">
+    <div class="h1-seqrow"><span id="h1step">点火序列准备…</span></div>
+    <div class="bar amber"><i id="h1bar"></i></div>
+  </div>
+  <div id="h1hint" class="hint-pill bottom-hint">拖动旋转 · 滚轮 / 双指缩放 · 点击部件查看详情，找出 3 处故障</div>
+  <div id="h1toast" class="toast"></div>
+</div>
+
+<!-- 第二幕 HUD -->
+<div id="hud2" class="hud hidden">
+  <div class="top-left">
+    <div class="chip"><span>倒计时</span><b id="timer">01:04</b></div>
+    <div class="chip"><span>检查点</span><b id="cpText">0 / 3</b></div>
+  </div>
+  <div class="top-right"><button id="camBtn" class="ghost-btn small">第一人称</button><button id="pauseBtn" class="ghost-btn small">暂停</button></div>
+  <div class="top-center"><div class="warn hidden" id="warn">偏离航道 · 冰原限速 30 km/h</div></div>
+  <div class="dash">
+    <div class="gauge"><span>车体完整度</span><div class="bar"><i id="hullFill"></i></div><b id="hullVal">100</b></div>
+    <div class="gauge"><span>液氮加力</span><div class="bar cyan"><i id="boostFill"></i></div><b id="boostVal">100</b></div>
+    <div class="stat"><b id="speedVal">0</b><span>km/h</span></div>
+    <div class="stat"><b id="distVal">3.1</b><span>km 到发动机</span></div>
+  </div>
+  <div class="route"><div class="route-track"><i id="progFill"></i><em id="progDot"></em></div><div class="route-labels"><span>补给站</span><span>行星发动机</span></div></div>
+  <div class="toast" id="toast"></div>
+  <div class="touch-pad">
+    <div class="tp-left"><button class="tbtn" data-act="left">◀</button><button class="tbtn" data-act="right">▶</button></div>
+    <div class="tp-right"><button class="tbtn wide" data-act="boost">加力</button><button class="tbtn" data-act="brake">刹车</button><button class="tbtn accel" data-act="accel">油门</button></div>
+  </div>
+</div>
+
+<!-- 第三幕 HUD -->
+<div id="hud3" class="hud hidden">
+  <div class="top-left" id="e3top">
+    <div class="chip"><span>同步窗口</span><b id="e3timer">00:42</b></div>
+    <div class="chip"><span>导向环</span><span id="e3rings" class="rings"></span></div>
+  </div>
+  <div class="e3-progress" id="e3progWrap"><span>爬升进度</span><div class="bar amber"><i id="e3prog"></i></div><b id="e3progTxt">0%</b></div>
+  <div class="e3-gauges" id="e3gauges">
+    <div class="vgauge"><span>速度</span><div class="vtrack"><i class="zone"></i><em id="e3spdFill"></em></div><b id="e3spdTxt">0</b></div>
+    <div class="gauge wide"><span>结构过载</span><div class="bar red"><i id="e3heatFill"></i></div><b id="e3heatTxt">0</b></div>
+  </div>
+  <div class="hint-pill bottom-hint" id="e3hint">按住「加力」上升</div>
+  <button id="t3accel" class="big-btn hidden">按住 · 加力</button>
+  <div id="e3warn" class="warn hidden">过载警告</div>
+  <div id="e3toast" class="toast"></div>
+  <div id="e3flash" class="flash"></div>
+  <div id="e3obj" class="fp-obj hidden"><b id="e3objTitle">SEV-02 轿厢</b><span id="e3objSub">走进轿厢，找位置坐下</span></div>
+  <div id="e3cross" class="fp-cross hidden"></div>
+  <div class="fp-vignette"></div>
+  <button id="e3act" class="fp-act hidden">坐下</button>
+  <div id="e3mode" class="fp-panel hidden">
+    <div class="m-kicker">SEV-02 · 已就座</div>
+    <h3>选择上升方式</h3>
+    <div class="fp-opts">
+      <button data-mode="auto"><b>自动上升</b><span>轿厢自己稳住速度，自动穿过三道导向环，坐着看就行</span></button>
+      <button data-mode="ext"><b>手动 · 外景视角</b><span>按住「加力」控制速度，从外面看轿厢沿缆索爬升</span></button>
+      <button data-mode="fp"><b>手动 · 第一人称</b><span>就坐在座位上，第一人称亲手按住加力把轿厢开上去</span></button>
+    </div>
+  </div>
+</div>
+
+<!-- 第四幕 HUD -->
+<div id="hud4" class="hud hidden">
+  <div class="top-left" id="s4top"><div class="chip"><span>脱离倒计时</span><b id="s4timer">45</b></div></div>
+  <div id="s4reticle" class="reticle"></div>
+  <div id="s4target" class="target"></div>
+  <div id="s4lockWrap" class="lockwrap"><span id="s4lockTxt">将准星移到木星上</span><div class="bar amber"><i id="s4lockFill"></i></div></div>
+  <div class="hint-pill bottom-hint" id="s4hint">拖动屏幕 / WASD 移动准星 · 按住空格或「锁定」键</div>
+  <button id="s4tlock" class="big-btn">按住 · 锁定</button>
+  <div id="s4obj" class="fp-obj hidden"><b id="s4objTitle"></b><span id="s4objSub"></span></div>
+  <div id="s4cross" class="fp-cross hidden"></div>
+  <div class="fp-vignette"></div>
+  <div id="s4item" class="chip fp-item hidden"><span>持有</span><b>伏特加酒瓶</b></div>
+  <button id="s4act" class="fp-act hidden">交互</button>
+  <div id="s4dlg" class="fp-dlg hidden">
+    <div class="fp-dlg-who" id="s4dlgWho">MOSS</div>
+    <div class="fp-dlg-txt" id="s4dlgTxt"></div>
+    <button id="s4dlgNext" class="act-btn primary">继续 ▸</button>
+  </div>
+  <div id="s4toast" class="toast"></div>
+  <div id="s4flash" class="flash"></div>
+  <div id="s4black" class="flash black"></div>
+</div>
+
+<!-- 暂停 -->
+<div id="pause" class="overlay hidden">
+  <div class="modal-card">
+    <div class="m-kicker">PAUSED</div><h3>暂停</h3>
+    <p>任务尚未完成，火石还在车上。</p>
+    <div class="m-actions"><button id="resumeBtn" class="primary">继续驾驶</button><button id="restartBtn" class="act-btn">重新出发</button></div>
+  </div>
+</div>
+
+<!-- 通用提示框（失败重试等） -->
+<div id="modal" class="overlay hidden">
+  <div class="modal-card"><div class="m-kicker" id="mKicker">MISSION FAILED</div><h3 id="mTitle"></h3><p id="mSub"></p>
+  <div class="m-actions"><button id="mBtn" class="primary">重试</button><button id="mBack" class="act-btn">回到标题</button></div></div>
+</div>
+
+<!-- 点火长镜头字幕 -->
+<div id="cine" class="hidden"><div id="cineText">火石已送达 · 点火序列启动</div><div class="cine-skip">点击跳过</div></div>
+
+<!-- 结局 -->
+<div id="ending" class="overlay hidden">
+  <div class="ending-card">
+    <div class="m-kicker">JUPITER IGNITED</div>
+    <h2>地球，得救了。</h2>
+    <div class="ending-body" id="endingBody"></div>
+    <div class="ending-stats" id="endingStats"></div>
+    <div class="ending-credits" id="endingCredits"></div>
+    <div class="m-actions"><button id="againBtn" class="primary">再玩一次</button><button id="toTitleBtn" class="act-btn">回到标题</button></div>
+  </div>
+</div>
+
+<div id="fade"></div>
+
+<script>/*__JS__*/</script>
+</body>
+</html>

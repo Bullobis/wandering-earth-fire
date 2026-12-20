@@ -1,0 +1,25 @@
+import { chromium } from 'playwright-core';
+import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
+const file = resolve('../流浪地球-火种.html');
+const shots = resolve('./shots/v2');
+import { mkdirSync } from 'node:fs'; mkdirSync(shots, { recursive: true });
+const browser = await chromium.launch({ executablePath: '/usr/local/bin/chromium', headless: true, args: ['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist','--window-size=1280,760'] });
+const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+const errors = [];
+page.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
+page.on('pageerror', e => errors.push('pageerror: ' + e.message));
+const t0 = Date.now();
+await page.goto(pathToFileURL(file).href, { waitUntil: 'load', timeout: 120000 });
+await page.waitForFunction(() => window.__app && window.__app.app.screen === 'title', null, { timeout: 120000 });
+console.log('booted in', Date.now() - t0, 'ms');
+await page.waitForTimeout(800);
+await page.screenshot({ path: resolve(shots, 'v01-title.png') });
+console.log('title info', await page.evaluate(() => ({ screen: __app.app.screen, unlocked: __app.app.unlocked, chapters: [...document.querySelectorAll('#chapterList button')].map(b => b.disabled) })));
+// story card
+await page.click('#startStoryBtn');
+await page.waitForTimeout(900);
+await page.screenshot({ path: resolve(shots, 'v02-story1.png') });
+console.log('screen after start', await page.evaluate(() => __app.app.screen));
+console.log('ERRORS', errors.length ? errors : 'none');
+await browser.close();

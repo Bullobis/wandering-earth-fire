@@ -1,0 +1,43 @@
+import { chromium } from 'playwright-core';
+import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
+const file = resolve('../流浪地球-火种.html');
+const browser = await chromium.launch({ executablePath: '/usr/local/bin/chromium', headless: true, args: ['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'] });
+const ctx = await browser.newContext({ viewport: { width: 800, height: 360 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+const page = await ctx.newPage();
+const errs = []; page.on('pageerror', e => { errs.push(e.message); console.log('pageerror: ' + e.message); });
+await page.goto(pathToFileURL(file).href, { waitUntil: 'load', timeout: 120000 });
+await page.waitForFunction(() => window.__app && window.__app.app.screen === 'title', null, { timeout: 120000 });
+// ---- ch2 touch buttons
+await page.evaluate(() => { __app.gainUnlock(4); __app.playNow(1); });
+await page.waitForFunction(() => window.__app.app.screen === 'play' && window.__app.app.chapters[1], null, { timeout: 180000 });
+await page.waitForTimeout(800);
+const accel = page.locator('#hud2 .tbtn[data-act="accel"]');
+await accel.dispatchEvent('pointerdown', { pointerId: 11, isPrimary: true });
+await page.waitForTimeout(150);
+console.log('ch2 accel down ->', JSON.stringify(await page.evaluate(() => { const d = __app.app.chapters[1]._debug; const t = { ...d.touch }; for (let i = 0; i < 120; i++) d.physics(1 / 30); return { touch: t, speed: +d.S.v.toFixed(1), mode: d.S.mode }; })));
+await accel.dispatchEvent('pointerup', { pointerId: 11, isPrimary: true });
+console.log('ch2 accel up ->', JSON.stringify(await page.evaluate(() => ({ ...__app.app.chapters[1]._debug.touch }))));
+// ---- ch3 hold button
+await page.evaluate(() => { __app.playNow(2); });
+await page.waitForFunction(() => window.__app.app.screen === 'play' && window.__app.app.chapters[2], null, { timeout: 180000 });
+await page.waitForTimeout(500);
+await page.locator('#t3accel').dispatchEvent('pointerdown', { pointerId: 12, isPrimary: true });
+await page.waitForTimeout(120);
+console.log('ch3 hold ->', JSON.stringify(await page.evaluate(() => { const d = __app.app.chapters[2]._debug; const on = d.S.throttle; for (let i = 0; i < 60; i++) d.step(1 / 60); return { throttle: on, v: +d.S.v.toFixed(2), p: +d.S.p.toFixed(3) }; })));
+await page.locator('#t3accel').dispatchEvent('pointerup', { pointerId: 12, isPrimary: true });
+// ---- ch4: touch tap to move reticle + hold lock button
+await page.evaluate(() => { __app.playNow(3); });
+await page.waitForFunction(() => window.__app.app.screen === 'play' && __app.app.chapters[3], null, { timeout: 180000 });
+await page.waitForTimeout(1800);
+const tp = await page.evaluate(() => { const d = __app.app.chapters[3]._debug; return { x: d.S.targetPx.x, y: d.S.targetPx.y }; });
+await page.touchscreen.tap(Math.round(tp.x), Math.round(tp.y));
+await page.waitForTimeout(150);
+const c4 = await page.evaluate(() => { const d = __app.app.chapters[3]._debug; for (let i = 0; i < 50; i++) d.step(0.02); const W = innerWidth, H = innerHeight; const rx = (d.S.rx * 0.5 + 0.5) * W, ry = (-d.S.ry * 0.5 + 0.5) * H; return { usePtr: d.S.usePtr, dist: +Math.hypot(rx - d.S.targetPx.x, ry - d.S.targetPx.y).toFixed(1), r: +d.S.targetPx.r.toFixed(0), txt: document.getElementById('s4lockTxt').textContent }; });
+console.log('ch4 reticle ->', JSON.stringify(c4));
+await page.locator('#s4tlock').dispatchEvent('pointerdown', { pointerId: 13, isPrimary: true });
+await page.waitForTimeout(120);
+console.log('ch4 lock ->', JSON.stringify(await page.evaluate(() => { const d = __app.app.chapters[3]._debug; const on = d.keys.lockBtn; let n = 0; while (d.S.phase === 'aim' && n < 400) { d.step(0.025); n++; } return { lockBtn: on, phase: d.S.phase, steps: n, timeLeft: +d.S.timeLeft.toFixed(1) }; })));
+await page.locator('#s4tlock').dispatchEvent('pointerup', { pointerId: 13, isPrimary: true });
+console.log('ERR', errs.length ? errs.join(' | ') : 'none');
+await browser.close();

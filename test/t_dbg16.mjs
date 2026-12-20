@@ -1,0 +1,24 @@
+import { chromium } from 'playwright-core';
+import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
+const file = resolve('../流浪地球-火种.html');
+const browser = await chromium.launch({ executablePath: '/usr/local/bin/chromium', headless: true, args: ['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'] });
+const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+page.on('pageerror', e => console.log('pageerror', e.message));
+await page.goto(pathToFileURL(file).href, { waitUntil: 'load', timeout: 120000 });
+await page.waitForFunction(() => window.__app && window.__app.app.screen === 'title', null, { timeout: 120000 });
+await page.evaluate(() => { __app.playNow(2); });
+await page.waitForFunction(() => window.__app.app.screen === 'play' && window.__app.app.chapters[2], null, { timeout: 180000 });
+await page.evaluate(() => { const ch = __app.app.chapters[2], d = ch._debug; d.S.p = 0.62; d.S.v = 0.6; d.S.throttle = false; d.S.phase = 'climb'; ch.update(0.016); d.updateCamera(0, true); ch.update(0.016); });
+await page.waitForTimeout(300);
+console.log(JSON.stringify(await page.evaluate(() => { const d = __app.app.chapters[2]._debug; const e = d.scene.children[5]; const cam = d.camera;
+  d.scene.children.forEach((c, i) => { if (c.isMesh || c.isPoints || c.isSprite || c.isGroup) c.visible = (i === 5); });
+  const G = e.geometry.constructor, MM = e.constructor, MB = d.scene.children[7].material.constructor;
+  const m = new MM(new G(1000, 48, 24), new MB({ color: 0xff3300 })); m.frustumCulled = false; m.position.set(cam.position.x, cam.position.y - 3000, cam.position.z - 800); d.scene.add(m); window.__m = m;
+  // and a fresh big sphere with fresh standard material + earth map
+  const MAT = e.material.constructor; const big = new MM(new G(52000, 64, 48), new MAT({ map: e.material.map, emissive: 0x442211 }));
+  big.position.set(0, -52000, 0); big.frustumCulled = false; d.scene.add(big); window.__big = big;
+  return { geoIdx: e.geometry.index ? e.geometry.index.count : null, geoPos: e.geometry.attributes.position.count, gparams: e.geometry.parameters }; })));
+await page.waitForTimeout(500);
+await page.screenshot({ path: resolve('./shots/v2/dbg-M-orangeball.png'), timeout: 120000 });
+await browser.close();

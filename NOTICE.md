@@ -11,5 +11,7 @@
 | [hh-hang/lunar-walk](https://github.com/hh-hang/lunar-walk) | 第一人称 + 移动端虚拟摇杆的**思路参考**（`src/fp.js` 为本作重新实现，未引入其依赖） | MIT；three.js `PointerLockControls` 为 three.js 自带（MIT） |
 | [RDK550W/RDK550P-MOSS](https://github.com/RDK550W/RDK550P-MOSS) → [langyan1022/moss-550w](https://github.com/langyan1022/moss-550w) | 第四幕：MOSS / 550W 机身 `moss.glb`（经 Blender 减面与 gltf-transform 压缩） | MIT（Copyright (c) 2026 张晓烨 Leaf） |
 | three.js（r180） | 渲染引擎（经 npm 引入） | MIT |
+| [nasa/NASA-3D-Resources](https://github.com/nasa/NASA-3D-Resources) · **Z2 Spacesuit**（`assets_src/z2_astronaut.glb`） | 第四幕舱外队友张鹏的航天服（经 gltf-transform：贴图降至 1K WebP、Meshopt 压缩） | NASA 3D Resources，站点声明资源可免费下载使用、不主张版权；须遵守 NASA 媒体使用指南（不得暗示 NASA 背书）。非 NASA 产品，未被 NASA 认可 |
+| [nasa/NASA-3D-Resources](https://github.com/nasa/NASA-3D-Resources) · **Crawler**（`assets_src/crawler.glb`） | 第二幕冰原路旁的废弃重型履带运输平台（经 gltf-transform 简化至约 3 成面数、Meshopt 压缩、压暗色彩） | 同上（NASA 3D Resources / 媒体使用指南） |
 
 剧情台词取自《流浪地球》《流浪地球2》及非官方网络整理，版权归电影版权方所有。本作是非官方同人作品，与电影版权方无关，仅供学习交流，请勿商用。

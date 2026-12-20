@@ -13,6 +13,8 @@ const assetMap = {
   car: 'assets_src/car.glb',
   station: 'assets_src/station.glb',
   moss: 'assets_src/moss.glb',
+  crawler: 'assets_src/crawler.glb',
+  astronaut: 'assets_src/z2_astronaut.glb',
   collar: 'assets_src/collar.glb',
   earth: 'assets_src/min_earth.jpg',
   clouds: 'assets_src/min_clouds.jpg',

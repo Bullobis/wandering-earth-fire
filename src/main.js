@@ -108,6 +108,7 @@ async function loadAll() {
   setLoad(48, '解码 collar.glb（导向环）…'); out.collar = await parseGLB(ASSETS.collar); await tick();
   setLoad(55, '解码 station.glb（领航员国际空间站）…'); out.station = await parseGLB(ASSETS.station); await tick();
   setLoad(58, '解码 moss.glb（550W / MOSS 机身）…'); out.moss = await parseGLB(ASSETS.moss); await tick();
+  setLoad(61, '解码 crawler.glb（NASA 履带运输平台）、z2_astronaut.glb（舱外航天服）…'); out.crawler = await parseGLB(ASSETS.crawler); out.astronaut = await parseGLB(ASSETS.astronaut); await tick();
   setLoad(68, '解码地球贴图…');
   out.earthTex = await texLoader.loadAsync('data:image/jpeg;base64,' + ASSETS.earth); out.earthTex.colorSpace = THREE.SRGBColorSpace; out.earthTex.wrapS = THREE.RepeatWrapping; await tick();
   setLoad(78, '解码云层贴图…');
@@ -210,9 +211,9 @@ function playChapterNow(i) {
   let ch = app.chapters[i];
   if (!ch) {
     if (i === 0) ch = createChapter1(api);
-    else if (i === 1) ch = createChapter2(api, app.assets.transporter);
+    else if (i === 1) ch = createChapter2(api, app.assets.transporter, app.assets.crawler);
     else if (i === 2) ch = createChapter3(api, { car: app.assets.car, collar: app.assets.collar, station: app.assets.station.clone(true), earthTex: app.assets.earthTex, cloudTex: app.assets.cloudTex });
-    else ch = createChapter4(api, { station: app.assets.station.clone(true), moss: app.assets.moss, earthTex: app.assets.earthTex });
+    else ch = createChapter4(api, { station: app.assets.station.clone(true), moss: app.assets.moss, earthTex: app.assets.earthTex, astronaut: app.assets.astronaut });
     app.chapters[i] = ch;
   }
   app.current = ch;
@@ -255,6 +256,8 @@ function showEnding() {
     · 点火长镜头 engineScene / 飘雪粒子 / 程序化发动机远景 / 运载车回退模型：<b>earth-longtake</b>（github.com/Zbyy0311/earth-longtake）<br>
     · 第一人称控制器参考：three.js 官方 PointerLockControls（three/addons/controls/PointerLockControls.js）与开源宇航员月面行走项目 lunar-walk（MIT，github.com/hh-hang/lunar-walk）的第一人称 + 移动端摇杆做法，本作重新实现于 src/fp.js（Pointer Lock 鼠标 / 拖拽兜底 / 触屏左摇杆右视角 / AABB 碰撞）<br>
     · MOSS / 550W 机身 3D 模型：<b>RDK550P-MOSS</b> 550W 原始 CAD（MIT，github.com/RDK550W/RDK550P-MOSS，Copyright (c) 2026 张晓烨 Leaf）→ 由 <b>langyan1022/moss-550w</b>（github.com/langyan1022/moss-550w）转为 GLB 并减面压缩后内嵌<br>
+    · 舱外航天服（队友张鹏）：NASA 3D Resources 的 <b>Z2 Spacesuit</b>（github.com/nasa/NASA-3D-Resources，NASA 媒体使用指南，免费可下载使用、不主张版权；经 gltf-transform 贴图降为 1K WebP 并以 Meshopt 压缩）<br>
+    · 冰原废弃履带运输平台：NASA 3D Resources 的 <b>Crawler</b>（阿波罗/航天飞机履带运输车，github.com/nasa/NASA-3D-Resources，NASA 媒体使用指南）<br>
     · 轿厢内景、空间站走廊、出舱平台、主控站内景、队友、酒瓶、对话与交互、HUD、音效为本作原创；MOSS 对话与结局台词取自非官方整理的《流浪地球》《流浪地球2》台词。`;
   ui.ending.classList.remove('hidden'); ui.fade.classList.remove('on');
   setScreen('ending');

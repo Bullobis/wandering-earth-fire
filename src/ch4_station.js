@@ -45,7 +45,7 @@ export function createChapter4(api, assets) {
   const fp = createFP({ camera, dom: renderer.domElement, speed: 4.3 });
   let scene, built = false, active = false;
   let station, jupiter, earth, flames = [], sunSprite, stars, jupBase = new THREE.Vector3();
-  let interior, evaGrp, moss, mossEye, mossEyeGlow, mossLight, mossMats = [], mossFire, mossFireSprites = [], mossFireLight, mossHall, mossRingMats = [], bottleHall, bottleRoom, heldBottle, throwBottle, leverA, leverB, teammate, tmArmL, tmArmR, panelAMat = [], panelBMat = [], consoleMats = [];
+  let interior, evaGrp, moss, mossEye, mossEyeGlow, mossLight, mossMats = [], mossFire, mossFireSprites = [], mossFireLight, mossHall, mossRingMats = [], bottleHall, bottleRoom, heldBottle, throwBottle, leverA, leverB, teammate, tmArmL, tmArmR, tmModel = null, panelAMat = [], panelBMat = [], consoleMats = [];
   const _vDir = new THREE.Vector3(), _vRight = new THREE.Vector3(), _vUp = new THREE.Vector3();
   let S = { phase: 'idle', t: 0, rx: 0, ry: 0, ptrX: 0, ptrY: 0, usePtr: false, lock: 0, timeLeft: TIME_LIMIT, ignT: 0, camA: 0.6, toastT: 0, locked: false, targetPx: { x: 0, y: 0, r: 80 } };
   let P = { held: false, dlgIdx: 0, evaStep: 0, autoT: 0, smashT: 0, smashHit: false, dim: 0, mossDead: 0, botT: 0, smashFrom: { x: 0.28, y: 1.3, z: -10.4 } };
@@ -273,8 +273,23 @@ export function createChapter4(api, assets) {
     box(evaGrp, 2.0, 2.5, 0.2, M.panel, EX, 1.3, 13.3);
     box(evaGrp, 2.6, 0.14, 0.3, M.strip, EX, 3.0, 13.3);
     box(evaGrp, 0.12, 2.3, 0.1, M.amber, EX - 0.12, 1.35, 13.2);
-    // 队友（张鹏）—— 程序化宇航员
+    // 队友（张鹏）—— 优先用 NASA Z2 舱外航天服模型；没有模型时回退到程序化宇航员
     teammate = new THREE.Group(); teammate.position.set(196.5, 0, 1.5);
+    if (assets.astronaut) {
+      try {
+        const gm = assets.astronaut.clone(true);
+        gm.updateMatrixWorld(true);
+        const b0 = new THREE.Box3().setFromObject(gm), s0 = b0.getSize(new THREE.Vector3());
+        gm.scale.setScalar(1.88 / Math.max(0.001, s0.y)); gm.updateMatrixWorld(true);
+        const b1 = new THREE.Box3().setFromObject(gm);
+        gm.position.set(-(b1.min.x + b1.max.x) / 2, -b1.min.y, -(b1.min.z + b1.max.z) / 2);
+        gm.traverse((o) => { if (o.isMesh) { o.frustumCulled = false; const ms = Array.isArray(o.material) ? o.material : [o.material]; for (const mm of ms) if (mm) { mm.envMapIntensity = 0.75; mm.needsUpdate = true; } } });
+        teammate.add(gm); tmModel = gm;
+        // 占位的手臂转轴：保留旧动画代码的接口（模型是整体静态网格，靠身体前倾/轻晃表现“操作配电箱”）
+        tmArmL = new THREE.Object3D(); tmArmR = new THREE.Object3D(); tmArmL.position.set(-0.34, 1.42, 0); tmArmR.position.set(0.34, 1.42, 0); teammate.add(tmArmL, tmArmR);
+      } catch (e) { console.warn('[astronaut] glb 载入失败，回退程序化宇航员', e); tmModel = null; }
+    }
+    if (!tmModel) {
     const torso = cyl(teammate, 0.34, 0.38, 0.95, M.white, 0, 1.18, 0, 16);
     box(teammate, 0.62, 0.78, 0.34, M.panel, 0, 1.22, -0.34); // 背包
     box(teammate, 0.56, 0.26, 0.42, M.hull, 0, 1.62, 0.02);  // 肩甲
@@ -285,6 +300,7 @@ export function createChapter4(api, assets) {
       const arm = new THREE.Group(); arm.position.set(sx * 0.44, 1.56, 0); arm.rotation.z = sx * 0.12;
       box(arm, 0.18, 0.62, 0.2, M.white, 0, -0.3, 0); box(arm, 0.2, 0.2, 0.24, M.amber, 0, -0.66, 0);
       teammate.add(arm); if (sx < 0) tmArmL = arm; else tmArmR = arm;
+    }
     }
     evaGrp.add(teammate);
     const l = new THREE.PointLight(0xbfd8ff, 26, 34, 1.4); l.position.set(EX, 8, 0); evaGrp.add(l);
@@ -663,6 +679,7 @@ export function createChapter4(api, assets) {
       else teammate.rotation.y = damp(teammate.rotation.y, P.evaStep >= 1 && P.evaStep <= 2 ? faceYawTo(187.5 - teammate.position.x, -8 - teammate.position.z) : P.evaStep === 3 ? faceYawTo(0, 1) : face, 5, dt);
       tmArmR.rotation.x = working ? -1.1 + Math.sin(S.t * 9) * 0.35 : damp(tmArmR.rotation.x, 0, 6, dt);
       tmArmL.rotation.x = P.evaStep === 3 ? -0.9 + Math.sin(S.t * 3) * 0.25 : 0;
+      if (tmModel) { const lean = working ? 0.30 + Math.sin(S.t * 5) * 0.05 : (P.evaStep === 3 ? 0.16 + Math.sin(S.t * 3) * 0.04 : 0); tmModel.rotation.x = damp(tmModel.rotation.x, lean, 5, dt); tmModel.position.y = damp(tmModel.position.y, Math.abs(Math.sin(S.t * 1.6)) * 0.025, 4, dt); }
       if (P.evaStep === 4 && nearExitHatch()) { onInteract(); }
       fp.update(dt);
       const st2 = EVA_STEPS[P.evaStep];

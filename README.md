@@ -99,3 +99,10 @@
 ## 致谢
 
 感谢 [planet-engine](https://github.com/nova-fable/planet-engine)、[SpaceElevator](https://github.com/Wexexortexort/SpaceElevator)、[wandering-earth-3-blender-assets](https://github.com/MiRaToo/wandering-earth-3-blender-assets)、[earth-longtake](https://github.com/Zbyy0311/earth-longtake)、[lunar-walk](https://github.com/hh-hang/lunar-walk)、[RDK550P-MOSS](https://github.com/RDK550W/RDK550P-MOSS)、[moss-550w](https://github.com/langyan1022/moss-550w) 以及 three.js 的作者与社区。
+
+
+### V6 追加（NASA 公共领域模型）
+- 队友张鹏换成 NASA 3D Resources 的 **Z2 Spacesuit**：`assets_src/z2_astronaut.glb`，4K 贴图降到 1K WebP 并做 Meshopt 压缩后 0.93 MB（原 16.9 MB）；游戏内按 1.88 m 归一并让身体前倾/轻晃表现“操作配电箱”，无模型时回退到原程序化宇航员。
+- 第二幕加入 NASA 3D Resources 的 **Crawler**（阿波罗/航天飞机履带运输车，29 万三角面 → 简化至约 3 成、Meshopt 压缩后 3 MB）作为冰原路旁（进度约 41% 处、公路左侧约 58 m）的废弃重型履带平台，带圆形碰撞，压暗为旧工业灰。
+- 两者均为 Draco 源文件，已用 gltf-transform 转成 Meshopt 以匹配游戏内已有的 `MeshoptDecoder`（不额外引入 DRACOLoader）。
+- 单文件体积 22.47 MB → 27.47 MB。

@@ -12,7 +12,7 @@ const $ = (id) => document.getElementById(id);
 const TIME_LIMIT = 64, CP_BONUS = 8, VMAX = 82, VMAX_BOOST = 100, ACCEL = 12.5;
 const ENGINE_X = 0, ENGINE_Z = -6300;
 
-export function createChapter2(api, transporterGltf) {
+export function createChapter2(api, transporterGltf, crawlerGltf) {
   const { renderer, sound, onComplete } = api;
   const ui = {
     hud: $('hud2'), pause: $('pause'), cine: $('cine'), fade: $('fade'), timer: $('timer'), cpText: $('cpText'),
@@ -229,6 +229,27 @@ export function createChapter2(api, transporterGltf) {
       m.position.set(x, heightAt(x, z) + r * 0.45, z); m.scale.set(r, r * (0.6 + rand() * 0.5), r * (0.75 + rand() * 0.4)); m.rotation.set(rand() * 3, rand() * 6, rand() * 3);
       scene.add(m); worldState.rocks.push({ x, z, r, hit: 0 });
     }
+  }
+
+  // NASA Crawler（阿波罗/航天飞机履带运输车，146k 三角面）作为冰原上的废弃重型履带平台：给冰原一点工业体量感
+  function buildCrawlerProp() {
+    if (!crawlerGltf) return;
+    try {
+      const m = crawlerGltf.clone(true);
+      m.updateMatrixWorld(true);
+      const b0 = new THREE.Box3().setFromObject(m), s0 = b0.getSize(new THREE.Vector3());
+      const sc = 40 / Math.max(s0.x, s0.z);
+      m.scale.setScalar(sc); m.updateMatrixWorld(true);
+      const b1 = new THREE.Box3().setFromObject(m), c1 = b1.getCenter(new THREE.Vector3());
+      const t = 0.415, p = routeCurve.getPointAt(t), tan = routeCurve.getTangentAt(t), off = -58;
+      const x = p.x + tan.z * off, z = p.z - tan.x * off;
+      m.position.set(-c1.x, -b1.min.y, -c1.z);
+      // 原模型是浅灰+金色履带的 Lambert 色块，放在白雪上会发白：压暗成旧工业灰并降低环境反射，让轮廓读得出来
+      m.traverse((o) => { if (o.isMesh) { const ms = Array.isArray(o.material) ? o.material : [o.material]; for (const mm of ms) if (mm && mm.isMeshStandardMaterial) { mm.color.multiplyScalar(0.40); mm.envMapIntensity = 0.25; mm.roughness = 0.88; mm.metalness = 0.05; mm.needsUpdate = true; } } });
+      const g = new THREE.Group(); g.add(m); g.position.set(x, heightAt(x, z) - 0.4, z); g.rotation.y = Math.atan2(tan.x, tan.z) + 0.42;
+      scene.add(g);
+      worldState.rocks.push({ x, z, r: 21, hit: 0 });
+    } catch (e) { console.warn('[crawler] 载入失败', e); }
   }
 
   function buildEngineAndLights() {
@@ -488,7 +509,7 @@ export function createChapter2(api, transporterGltf) {
     scene = new THREE.Scene(); scene.fog = new THREE.FogExp2(0xa7bbcf, 0.000105);
     // 冰原环境反射：让车漆/玻璃/金属有原版那样的高光层次（此前无环境贴图，整车发灰发平）
     scene.environment = makeEnvMap(renderer, { top: '#10203a', horizon: '#d6e4f2', bottom: '#93a9c0', sun: [0.30, 0.62], sunColor: '255,246,230' });
-    buildSky(); buildTerrain(); buildRoadAndBeacons(); buildGatesAndPickups(); buildRocks(); buildEngineAndLights(); buildTruck(); buildCockpit();
+    buildSky(); buildTerrain(); buildRoadAndBeacons(); buildGatesAndPickups(); buildRocks(); buildCrawlerProp(); buildEngineAndLights(); buildTruck(); buildCockpit();
     sceneBuilt = true;
     // 初始车位
     const p0 = routeCurve.getPointAt(0.012), tan0 = routeCurve.getTangentAt(0.012);

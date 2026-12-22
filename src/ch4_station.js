@@ -8,10 +8,23 @@
 import * as THREE from 'three';
 import { clamp, damp, smoothstep, easeInOut, makeEnvMap, makeStars, glowTexture, makeJupiterTexture } from './util.js';
 import { createFP } from './fp.js';
+import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js';
 
 const $ = (id) => document.getElementById(id);
 const TIME_LIMIT = 45, LOCK_TIME = 3.2;
 const EX = 200; // 舱外 EVA 平台沿 X 轴偏移，远离舱内几何
+// 可走区域（fp.setWorld 的 rooms 并集）：A 区走廊 → 远端门洞 → B 区连接通道三段 → 主控站后门 → 主控站
+const ROOM = {
+  corridor: { x1: -2.45, x2: 2.45, z1: 9.0, z2: 43.0 },     // A 区走廊（与 v6 的 bounds 一致）
+  gate: { x1: -1.06, x2: 1.06, z1: 42.0, z2: 45.3 },         // 走廊远端门洞（闸门打开后才可通行）
+  leg1: { x1: -1.4, x2: 14.82, z1: 44.3, z2: 46.7 },         // 连接通道第一段：向 +X
+  leg2: { x1: 12.42, x2: 14.82, z1: -2.0, z2: 46.7 },        // 第二段：沿 -Z 直行
+  leg3: { x1: -1.2, x2: 14.82, z1: -1.7, z2: 0.7 },          // 第三段：向 -X 到主控站后门
+  door: { x1: -1.2, x2: 1.2, z1: -3.0, z2: -0.6 },           // 主控站后门门洞
+  control: { x1: -5.35, x2: 5.35, z1: -20.9, z2: -2.0 },     // 主控站内
+};
+const CORRIDOR_BLOCKERS = [{ x1: 2.3, x2: 3.2, z1: 26.4, z2: 29.6 }];   // 备品柜
+const CONTROL_BLOCKERS = [{ x1: -2.1, x2: 2.1, z1: -15.9, z2: -14.2 }];  // 主控制台
 
 const DIALOG = [
   { who: 'MOSS', txt: '刘培强中校，这里是领航员空间站主控室。根据联合政府授权，空间站将执行「火种计划」，放弃地球。' },
@@ -27,7 +40,7 @@ const MOSS_H = 2.7;                                   // 主控站 MOSS 整机�
 const MOSS_POS = new THREE.Vector3(0, 1.15, -21.1);    // 主控站 MOSS 根节点（机身底部中心）
 const EVA_STEPS = [
   { panel: 'A', hint: '走到左侧控制台，拉下泄压杆' },
-  { panel: 'B', auto: 2.8, hint: '队友正在另一侧断开配电箱…（稍候）' },
+  { panel: 'B', auto: 6.4, hint: '队友正走向另一侧的配电箱，等他断开…（稍候）' },
   { panel: 'B', hint: '走到队友身边，确认配电箱读数' },
   { panel: 'A', hint: '回到左侧控制台，合上点火旁路搭铁' },
 ];
@@ -45,10 +58,10 @@ export function createChapter4(api, assets) {
   const fp = createFP({ camera, dom: renderer.domElement, speed: 4.3 });
   let scene, built = false, active = false;
   let station, jupiter, earth, flames = [], sunSprite, stars, jupBase = new THREE.Vector3();
-  let interior, evaGrp, moss, mossEye, mossEyeGlow, mossLight, mossMats = [], mossFire, mossFireSprites = [], mossFireLight, mossHall, mossRingMats = [], bottleHall, bottleRoom, heldBottle, throwBottle, leverA, leverB, teammate, tmArmL, tmArmR, tmModel = null, panelAMat = [], panelBMat = [], consoleMats = [];
+  let interior, evaGrp, moss, mossEye, mossEyeGlow, mossLight, mossMats = [], mossFire, mossFireSprites = [], mossFireLight, mossHall, mossRingMats = [], bottleHall, bottleRoom, heldBottle, throwBottle, leverA, leverB, teammate, tmArmL, tmArmR, tmModel = null, tmBones = null, tmWalk = 0, passage = null, gateFar = null, gateLamp = null, panelAMat = [], panelBMat = [], consoleMats = [];
   const _vDir = new THREE.Vector3(), _vRight = new THREE.Vector3(), _vUp = new THREE.Vector3();
   let S = { phase: 'idle', t: 0, rx: 0, ry: 0, ptrX: 0, ptrY: 0, usePtr: false, lock: 0, timeLeft: TIME_LIMIT, ignT: 0, camA: 0.6, toastT: 0, locked: false, targetPx: { x: 0, y: 0, r: 80 } };
-  let P = { held: false, dlgIdx: 0, evaStep: 0, autoT: 0, smashT: 0, smashHit: false, dim: 0, mossDead: 0, botT: 0, smashFrom: { x: 0.28, y: 1.3, z: -10.4 } };
+  let P = { held: false, dlgIdx: 0, evaStep: 0, autoT: 0, smashT: 0, smashHit: false, dim: 0, mossDead: 0, botT: 0, smashFrom: { x: 0.28, y: 1.3, z: -10.4 }, stage: 'toEVA', gateOpen: 0, gateAnim: 0, retStep: 0, talkX: 0, talkZ: -6 };
   const keys = { left: false, right: false, up: false, down: false, lockKey: false, lockBtn: false };
   const _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
   const MOSS_EYE_LOCAL = new THREE.Vector3((MOSS_SRC.eyeX - MOSS_SRC.cx) * MOSS_H / MOSS_SRC.h, (MOSS_SRC.eyeY - MOSS_SRC.y0) * MOSS_H / MOSS_SRC.h, (MOSS_SRC.eyeZ - MOSS_SRC.cz) * MOSS_H / MOSS_SRC.h);
@@ -117,6 +130,7 @@ export function createChapter4(api, assets) {
     buildInterior();
     buildEVA();
     buildControlRoom();
+    buildPassage();
     P.held = false;
   }
 
@@ -149,9 +163,20 @@ export function createChapter4(api, assets) {
     box(interior, 0.1, 2.3, 0.06, M.amber, 0.14, 1.34, Z0 + 0.22); box(interior, 0.1, 2.3, 0.06, M.amber, -0.14, 1.34, Z0 + 0.22);
     box(interior, 2.5, 0.12, 0.14, M.strip, 0, 2.86, Z0 + 0.16);
     box(interior, 0.5, 0.3, 0.08, M.red, 0.86, 2.2, Z0 + 0.22);
-    // 后端舱壁
-    box(interior, W * 2, H, 0.3, M.hull, 0, H / 2, Z1 + 0.15);
-    box(interior, 1.8, 2.4, 0.1, M.dark, 0, 1.2, Z1 - 0.06);
+    // 后端舱壁（z=Z1）：通往主控站方向的门洞（宽 2.2 / 高 2.5）+ 闸门（出舱任务完成后解锁滑开）
+    box(interior, 1.9, H, 0.3, M.hull, -2.05, H / 2, Z1 + 0.15);
+    box(interior, 1.9, H, 0.3, M.hull, 2.05, H / 2, Z1 + 0.15);
+    box(interior, 2.2, H - 2.5, 0.3, M.hull, 0, (H + 2.5) / 2, Z1 + 0.15);
+    box(interior, 0.16, 2.6, 0.44, M.panel, -1.19, 1.3, Z1 + 0.15); box(interior, 0.16, 2.6, 0.44, M.panel, 1.19, 1.3, Z1 + 0.15);
+    box(interior, 2.54, 0.16, 0.44, M.panel, 0, 2.6, Z1 + 0.15);
+    box(interior, 1.7, 0.1, 0.08, M.amber, 0, 2.78, Z1 - 0.05);
+    gateFar = new THREE.Group(); gateFar.position.set(0, 0, Z1 + 0.03);
+    box(gateFar, 2.18, 2.44, 0.12, M.dark, 0, 1.24, 0);
+    box(gateFar, 1.98, 1.86, 0.05, M.panel, 0, 1.32, -0.07);
+    for (const sy of [-1, 1]) box(gateFar, 1.9, 0.1, 0.06, M.amber, 0, 1.32 + sy * 0.82, -0.09);
+    box(gateFar, 0.1, 2.1, 0.06, M.amber, 0.08, 1.3, -0.09);
+    gateLamp = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.09, 0.06), M.red); gateLamp.position.set(0, 2.32, -0.09); gateFar.add(gateLamp);
+    interior.add(gateFar);
     // 备品柜（酒瓶放在柜顶）
     box(interior, 0.62, 1.45, 2.9, M.panel, 2.66, 0.725, 28);
     box(interior, 0.68, 0.08, 2.96, M.dark, 2.64, 1.48, 28);
@@ -277,7 +302,8 @@ export function createChapter4(api, assets) {
     teammate = new THREE.Group(); teammate.position.set(196.5, 0, 1.5);
     if (assets.astronaut) {
       try {
-        const gm = assets.astronaut.clone(true);
+        // Z2 航天服（v7 蒙皮版）：SkeletonUtils.clone 克隆骨骼与蒙皮；模型正面为 +Z
+        const gm = cloneSkeleton(assets.astronaut);
         gm.updateMatrixWorld(true);
         const b0 = new THREE.Box3().setFromObject(gm), s0 = b0.getSize(new THREE.Vector3());
         gm.scale.setScalar(1.88 / Math.max(0.001, s0.y)); gm.updateMatrixWorld(true);
@@ -285,8 +311,15 @@ export function createChapter4(api, assets) {
         gm.position.set(-(b1.min.x + b1.max.x) / 2, -b1.min.y, -(b1.min.z + b1.max.z) / 2);
         gm.traverse((o) => { if (o.isMesh) { o.frustumCulled = false; const ms = Array.isArray(o.material) ? o.material : [o.material]; for (const mm of ms) if (mm) { mm.envMapIntensity = 0.75; mm.needsUpdate = true; } } });
         teammate.add(gm); tmModel = gm;
-        // 占位的手臂转轴：保留旧动画代码的接口（模型是整体静态网格，靠身体前倾/轻晃表现“操作配电箱”）
-        tmArmL = new THREE.Object3D(); tmArmR = new THREE.Object3D(); tmArmL.position.set(-0.34, 1.42, 0); tmArmR.position.set(0.34, 1.42, 0); teammate.add(tmArmL, tmArmR);
+        tmBones = { armL: gm.getObjectByName('ArmL'), armR: gm.getObjectByName('ArmR'), legL: gm.getObjectByName('LegL'), legR: gm.getObjectByName('LegR') };
+        for (const k of Object.keys(tmBones)) {
+          const b = tmBones[k];
+          if (!b) { delete tmBones[k]; continue; }
+          // glTF 骨骼节点自带静止姿态四元数（骨 Y 轴沿骨长）：动画必须“restQ × 增量旋转”，不能直接写 rotation.x
+          b.userData.restQ = b.quaternion.clone(); b.userData.ang = 0;
+        }
+        tmArmL = null; tmArmR = null;
+        console.log('[astronaut] Z2 蒙皮已载入 · 骨骼', Object.keys(tmBones).join(','));
       } catch (e) { console.warn('[astronaut] glb 载入失败，回退程序化宇航员', e); tmModel = null; }
     }
     if (!tmModel) {
@@ -320,9 +353,14 @@ export function createChapter4(api, assets) {
       box(interior, 0.3, 0.16, L, M.dark, sx * (W - 0.05), 1.0, zc); box(interior, 0.3, 0.16, L, M.dark, sx * (W - 0.05), 2.6, zc);
       for (let z = Z0 + 2; z <= Z1 - 1; z += 4.5) box(interior, 0.34, H, 0.34, M.panel, sx * (W - 0.14), H / 2, z);
     }
-    // 后壁（z=Z1）
-    box(interior, W * 2, H, 0.3, M.hull, 0, H / 2, Z1 + 0.15);
-    box(interior, 2.4, 3.0, 0.16, M.dark, 0, 1.5, Z1 - 0.05); box(interior, 2.0, 2.6, 0.08, M.panel, 0, 1.45, Z1 - 0.16);
+    // 后壁（z=Z1）：通往 B 区连接通道的门洞（宽 2.4 / 高 2.7），玩家从走廊步行进入主控站
+    box(interior, W - 1.2, H, 0.3, M.hull, -(W + 1.2) / 2, H / 2, Z1 + 0.15);   // 左段 x∈[-6,-1.2]
+    box(interior, W - 1.2, H, 0.3, M.hull, (W + 1.2) / 2, H / 2, Z1 + 0.15);    // 右段 x∈[1.2,6]
+    box(interior, 2.4, H - 2.7, 0.3, M.hull, 0, (H + 2.7) / 2, Z1 + 0.15);      // 门楣
+    box(interior, 0.18, 2.86, 0.46, M.panel, -1.29, 1.43, Z1 + 0.15); box(interior, 0.18, 2.86, 0.46, M.panel, 1.29, 1.43, Z1 + 0.15);
+    box(interior, 2.76, 0.16, 0.46, M.panel, 0, 2.86, Z1 + 0.15);
+    box(interior, 1.9, 0.12, 0.1, M.strip, 0, 3.06, Z1 - 0.02);
+    box(interior, 0.5, 0.26, 0.08, M.red, 0.86, 2.28, Z1 - 0.04);
     // 前壁（z=Z0）：观景大窗
     box(interior, W * 2, 0.9, 0.3, M.hull, 0, 0.45, Z0 - 0.1);
     box(interior, W * 2, 0.9, 0.3, M.hull, 0, H - 0.45, Z0 - 0.1);
@@ -376,6 +414,65 @@ export function createChapter4(api, assets) {
     throwBottle = bottleMesh(null, 0, 0, 0); throwBottle.visible = false; scene.add(throwBottle);
   }
 
+  /* ---------- ④ B 区连接通道（A 区走廊远端 → 主控站后门，L 形三段，全部为站内设备通道风格） ---------- */
+  function buildPassage() {
+    passage = new THREE.Group(); interior.add(passage);
+    const T = 0.24, H1 = 3.0, H3 = 2.8;
+    const floorCeil = (x1, x2, z1, z2, h) => {
+      box(passage, x2 - x1, 0.2, z2 - z1, M.floor, (x1 + x2) / 2, -0.1, (z1 + z2) / 2);
+      box(passage, x2 - x1, 0.2, z2 - z1, M.dark, (x1 + x2) / 2, h + 0.1, (z1 + z2) / 2);
+    };
+    const wallX = (z, x1, x2, h) => box(passage, x2 - x1, h, T, M.hull, (x1 + x2) / 2, h / 2, z);
+    const wallZ = (x, z1, z2, h) => box(passage, T, h, z2 - z1, M.hull, x, h / 2, (z1 + z2) / 2);
+    // leg1：从走廊远端向 +X —— 内空 x∈[-1.4,14.82], z∈[44.3,46.7]
+    floorCeil(-1.52, 12.30, 44.3, 46.7, H1);
+    wallX(46.82, -1.64, 15.06, H1); wallZ(-1.52, 44.3, 46.94, H1);
+    wallX(44.18, 3.0, 15.06, H1);   // leg1 南墙：x∈[-3,3] 段由 A 区走廊远端舱壁兼任，x>3 这段补齐（否则看向太空）
+    // leg2：沿 -Z 直行 —— 内空 x∈[12.42,14.82], z∈[-2.0,46.7]
+    floorCeil(12.30, 15.06, -2.12, 46.94, H1);
+    wallZ(14.94, -2.12, 46.94, H1); wallZ(12.30, -2.12, 44.3, H1); wallX(-2.12, 12.30, 15.06, H1);
+    // leg3：向 -X 直达主控站后门 —— 内空 x∈[-1.2,14.82], z∈[-1.70,0.70]
+    floorCeil(-1.44, 12.30, -1.94, 0.82, H3);
+    wallX(0.82, -1.44, 15.06, H3); wallX(-1.82, 6.0, 15.06, H3); wallZ(-1.32, -1.70, 0.94, H3);
+    // 地面导向灯带（沿中线）
+    box(passage, 12.4, 0.03, 0.06, M.amber, 5.4, 0.02, 45.5);
+    box(passage, 0.06, 0.03, 45.2, M.amber, 13.62, 0.02, 20.9);
+    box(passage, 13.2, 0.03, 0.06, M.amber, 6.6, 0.02, -0.5);
+    // 肋框 + 顶部灯带
+    for (let x = 0.6; x < 12; x += 3.6) {
+      box(passage, 0.22, H1, 0.2, M.panel, x, H1 / 2, 44.42); box(passage, 0.22, H1, 0.2, M.panel, x, H1 / 2, 46.58);
+      box(passage, 0.22, 0.2, 2.16, M.panel, x, H1 - 0.1, 45.5);
+      box(passage, 1.1, 0.05, 0.28, M.strip, x + 1.8, H1 - 0.03, 45.5);
+    }
+    for (let z = 43.0; z > -1.6; z -= 3.8) {
+      box(passage, 0.2, H1, 0.22, M.panel, 12.54, H1 / 2, z); box(passage, 0.2, H1, 0.22, M.panel, 14.70, H1 / 2, z);
+      box(passage, 2.16, 0.2, 0.22, M.panel, 13.62, H1 - 0.1, z);
+      box(passage, 0.28, 0.05, 1.1, M.strip, 13.62, H1 - 0.03, z - 1.9);
+    }
+    for (let x = 0.8; x < 12.5; x += 3.0) {
+      box(passage, 0.2, H3, 0.2, M.panel, x, H3 / 2, -1.56); box(passage, 0.2, H3, 0.2, M.panel, x, H3 / 2, 0.56);
+      box(passage, 0.2, 0.2, 2.12, M.panel, x, H3 - 0.1, -0.5);
+      box(passage, 1.1, 0.05, 0.28, M.strip, x + 1.5, H3 - 0.03, -0.5);
+    }
+    // 墙面设备屏 / 状态灯
+    for (let x = 2.2; x < 11.2; x += 4.2) {
+      box(passage, 1.3, 0.56, 0.08, M.panel, x, 1.52, 44.36); box(passage, 0.72, 0.32, 0.05, M.screen, x - 0.24, 1.56, 44.41); box(passage, 0.5, 0.3, 0.05, M.screen, x + 0.48, 1.44, 44.41);
+      box(passage, 0.3, 0.1, 0.05, M.amber, x + 0.45, 1.2, 44.41);
+    }
+    for (const zz of [30, 14]) {
+      box(passage, 0.08, 0.56, 1.3, M.panel, 12.46, 1.52, zz); box(passage, 0.05, 0.32, 0.72, M.screen, 12.50, 1.56, zz - 0.24); box(passage, 0.05, 0.3, 0.5, M.screen, 12.50, 1.44, zz + 0.48);
+    }
+    for (const xx of [3.2, 8.6]) { box(passage, 1.3, 0.56, 0.08, M.panel, xx, 1.52, 0.66); box(passage, 0.72, 0.32, 0.05, M.screen, xx - 0.24, 1.56, 0.61); }
+    // 管线
+    { const p1 = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 16.0, 8), M.dark); p1.rotation.z = Math.PI / 2; p1.position.set(6.6, 2.74, 46.6); passage.add(p1); }
+    { const p2 = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 48.6, 8), M.dark); p2.rotation.x = Math.PI / 2; p2.position.set(14.74, 2.74, 22.4); passage.add(p2); }
+    { const p3 = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 13.0, 8), M.dark); p3.rotation.z = Math.PI / 2; p3.position.set(8.1, 2.54, -1.6); passage.add(p3); }
+    // 通道照明
+    for (const [x, y, z] of [[4, 2.7, 45.5], [10, 2.7, 45.5], [13.62, 2.7, 37], [13.62, 2.7, 24], [13.62, 2.7, 10], [13.62, 2.6, -0.6], [6.2, 2.5, -0.5], [11.2, 2.5, -0.5]]) {
+      const l = new THREE.PointLight(0xcfe6ff, 24, 16, 1.5); l.position.set(x, y, z); passage.add(l);
+    }
+  }
+
   /* ============================ 阶段切换 ============================ */
   function setHudForPhase() {
     const p = S.phase;
@@ -393,17 +490,36 @@ export function createChapter4(api, assets) {
   function showObj(title, sub) { ui.objTitle.textContent = title; ui.objSub.textContent = sub; }
   function setAct(label) { if (label) { ui.act.textContent = label; ui.act.classList.remove('hidden'); } else ui.act.classList.add('hidden'); }
 
+  /** 走廊/通道可走区域：闸门未开时只有 A 区走廊；出舱任务后闸门打开 → 走廊 + 门洞 + B 区连接通道三段 + 主控站后门 + 主控站 */
+  function corridorRooms() { return P.gateOpen ? [ROOM.corridor, ROOM.gate, ROOM.leg1, ROOM.leg2, ROOM.leg3, ROOM.door, ROOM.control] : [ROOM.corridor]; }
+
   function goCorridor(resetPos = true) {
-    S.phase = 'corridor';
+    S.phase = 'corridor'; P.stage = 'toEVA'; P.gateOpen = 0; P.gateAnim = 0; P.retStep = 0;
+    if (gateFar) { gateFar.position.x = 0; gateFar.visible = true; }
+    if (gateLamp) gateLamp.material = M.red;
     interior.visible = true; evaGrp.visible = false; station.visible = false;
     bottleHall.visible = !P.held; bottleRoom.visible = !P.held; heldBottle.visible = false;
     fp.setEye(1.68);
-    fp.setWorld({ minX: -2.45, maxX: 2.45, minZ: 9.0, maxZ: 43.0 }, [{ x1: 2.3, x2: 3.2, z1: 26.4, z2: 29.6 }]);
+    fp.setWorld(null, CORRIDOR_BLOCKERS, corridorRooms());
     if (resetPos) fp.setPose(0, 41.5, 0, 0);
     fp.setEnabled(true);
     camera.fov = 70; camera.updateProjectionMatrix();
     setHudForPhase();
-    showObj('领航员空间站 · A 区走廊', P.held ? (isTouch() ? '带着酒瓶去走廊尽头的舱门，点「出舱」' : '带着酒瓶去走廊尽头的舱门，按 E 出舱') : '前往走廊尽头的舱门；柜顶上有东西可以带上');
+    showObj('领航员空间站 · A 区走廊', P.held ? (isTouch() ? '带着酒瓶去走廊另一头的气闸舱门，点「出舱」' : '带着酒瓶去走廊另一头的气闸舱门，按 E 出舱') : '前往走廊另一头的气闸舱门；柜顶上有东西可以带上');
+  }
+  /** EVA 全部完成后：自己从气闸走回 A 区走廊（面朝 +Z 主控站方向），远端闸门已解锁；不再瞬移 */
+  function goCorridorReturn() {
+    S.phase = 'corridor'; P.stage = 'return'; P.retStep = 0; P.gateOpen = 1; P.gateAnim = 0;
+    interior.visible = true; evaGrp.visible = false; station.visible = false;
+    bottleHall.visible = !P.held; bottleRoom.visible = !P.held; heldBottle.visible = false;
+    fp.setEye(1.68);
+    fp.setWorld(null, CORRIDOR_BLOCKERS, corridorRooms());
+    fp.setPose(0, 10.4, Math.PI, 0);
+    fp.setEnabled(true);
+    camera.fov = 70; camera.updateProjectionMatrix();
+    setHudForPhase();
+    showObj('领航员空间站 · A 区走廊', isTouch() ? '主控站已解锁 · 沿走廊走到另一端的舱门，进入 B 区连接通道' : '主控站已解锁 · 沿走廊走到另一端的舱门（按住 Shift 可快走）');
+    toast('回到站内 · 走廊另一头传来门锁解锁的声音', 3);
   }
   function goEVA() {
     S.phase = 'eva'; P.evaStep = 0; P.autoT = 0;
@@ -419,22 +535,22 @@ export function createChapter4(api, assets) {
     camera.fov = 72; camera.updateProjectionMatrix();
     leverA.rotation.x = 0.55; panelAMat[0].emissive.setHex(0x39c2ff);
     panelBMat[0].emissive.setHex(0xffa62a);
-    teammate.position.set(196.5, 0, 1.5); teammate.rotation.y = -1.2; tmArmR.rotation.x = 0;
+    teammate.position.set(196.5, 0, 1.5); teammate.rotation.y = Math.atan2(EX - 196.5, 10.5 - 1.5); tmWalk = 0; resetTeammatePose();
     setHudForPhase();
     showObj('舱外 EVA · 与队友配合', EVA_STEPS[0].hint);
     toast('出舱完成 · 队友张鹏就在旁边，跟着提示配合操作', 2.8);
   }
-  function goTalk() {
+  /** 玩家自己走进主控站、走到 MOSS 面前时触发：保持第一人称机位（可转头），锁住脚步，开始对话 */
+  function beginTalk() {
     S.phase = 'talk'; P.dlgIdx = 0;
-    interior.visible = true; evaGrp.visible = false; station.visible = false;
-    fp.setEnabled(false); heldBottle.visible = false;
-    camera.fov = 68; camera.updateProjectionMatrix();
-    camera.position.set(0, 1.68, -9.2); camera.rotation.order = 'YXZ'; camera.rotation.set(0.047, 0.018, 0);
+    P.talkX = fp.S.x; P.talkZ = fp.S.z;
+    heldBottle.visible = false;
     // 进入主控站后，若还没拿到酒瓶，把主控室台面上的酒瓶显示出来
     bottleRoom.visible = !P.held;
     setHudForPhase();
     showObj('主控站', 'MOSS 的红色摄像头正对着你');
     updateDialog();
+    sound.blip(520, 0.12, 'sine', 0.08);
   }
   function updateDialog() {
     const d = DIALOG[Math.min(P.dlgIdx, DIALOG.length - 1)];
@@ -449,8 +565,9 @@ export function createChapter4(api, assets) {
       S.phase = 'control'; fp.setEnabled(true);
       camera.fov = 70; camera.updateProjectionMatrix();
       fp.setEye(1.68);
-      fp.setWorld({ minX: -5.35, maxX: 5.35, minZ: -20.9, maxZ: -2.9 }, [{ x1: -2.1, x2: 2.1, z1: -15.9, z2: -14.2 }]);
-      fp.setPose(0, -9.2, 0, 0.1);
+      fp.setWorld({ minX: -5.35, maxX: 5.35, minZ: -20.9, maxZ: -2.0 }, CONTROL_BLOCKERS, null);
+      // 对话结束后原地恢复行动（不瞬移）：保留玩家走进主控站时的站位，只把视角轻轻抬向 MOSS
+      fp.setPose(fp.S.x, fp.S.z, fp.S.yaw, Math.max(0.03, Math.min(0.12, fp.S.pitch)));
       setHudForPhase();
       showObj('MOSS 拒绝交出控制权', P.held ? (isTouch() ? '抬头瞄准 MOSS 的红色摄像头，点「砸向 MOSS」' : '抬头瞄准 MOSS 的红色摄像头，按 E 把酒瓶砸过去') : '台面上有只伏特加酒瓶，先拿上它');
       return;
@@ -526,9 +643,15 @@ export function createChapter4(api, assets) {
     if (!active) return;
     const p = S.phase;
     if (p === 'corridor') {
-      if (!P.held && nearBottleHall() && fp.facing(2.5, 1.8, 28, 3.2, 0.25)) { pickBottle(bottleHall); showObj('领航员空间站 · A 区走廊', isTouch() ? '带着酒瓶去走廊尽头的舱门，点「出舱」' : '带着酒瓶去走廊尽头的舱门，按 E 出舱'); return; }
+      if (P.stage !== 'toEVA') return;
+      if (!P.held && nearBottleHall() && fp.facing(2.5, 1.8, 28, 3.2, 0.25)) { pickBottle(bottleHall); showObj('领航员空间站 · A 区走廊', isTouch() ? '带着酒瓶去走廊另一头的气闸舱门，点「出舱」' : '带着酒瓶去走廊另一头的气闸舱门，按 E 出舱'); return; }
       if (nearHatch()) { sound.blip(420, 0.3, 'square', 0.12); P.dim = 1; goEVA(); return; }
     } else if (p === 'eva') {
+      if (P.evaStep >= EVA_STEPS.length) {
+        if (nearExitHatch()) { sound.blip(420, 0.3, 'square', 0.12); P.dim = 1; goCorridorReturn(); }
+        else toast('设备已恢复 · 走回气闸舱门返回空间站', 2.2);
+        return;
+      }
       const st = EVA_STEPS[P.evaStep]; if (!st || st.auto) return;
       if (st.panel === 'A' && nearPanelA()) evaAdvance();
       else if (st.panel === 'B' && nearPanelB()) evaAdvance();
@@ -549,8 +672,10 @@ export function createChapter4(api, assets) {
     else if (P.evaStep === 2) { showObj('舱外 EVA · 与队友配合', EVA_STEPS[2].hint); toast('队友：配电箱已断开！过来帮我确认一下读数', 2.6); }
     else if (P.evaStep === 3) { showObj('舱外 EVA · 与队友配合', EVA_STEPS[3].hint); toast('读数正常 · 队友：点火旁路就交给你了', 2.6); }
     else {
-      // EVA 完成 → 回到主控站
-      sound.blip(880, 0.2, 'sine', 0.14); P.dim = 1; goTalk();
+      // EVA 全部完成：不瞬移 —— 玩家自己走回气闸、穿过走廊与 B 区连接通道进入主控站
+      sound.blip(880, 0.2, 'sine', 0.14); sound.blip(1180, 0.24, 'sine', 0.1);
+      showObj('舱外 EVA · 返回气闸', '设备已恢复 · 走回舱门，返回空间站主控站');
+      toast('队友：这边搞定了！你先回舱，我在外面收尾', 3.4);
     }
   }
 
@@ -638,7 +763,6 @@ export function createChapter4(api, assets) {
   }
 
   /* ============================ 第一人称阶段逐帧 ============================ */
-  function faceYawTo(dx, dz) { return Math.atan2(-dx, -dz); }
   function isTouch() { return document.body.classList.contains('touch-device'); }
   // 手持酒瓶：固定在镜头右下方（按朝向取偏移后写世界坐标）
   function attachBottle() {
@@ -653,35 +777,108 @@ export function createChapter4(api, assets) {
     heldBottle.scale.setScalar(0.72);
     heldBottle.rotation.set(0.25, fp.S.yaw + 0.4, -0.18);
   }
+  function angDiff(a, b) { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; }
+  function dampAngle(a, b, l, dt) { return a + angDiff(a, b) * (1 - Math.exp(-l * dt)); }
+  const _qBone = new THREE.Quaternion(), _qBoneDelta = new THREE.Quaternion(), _axBone = new THREE.Vector3(1, 0, 0);
+  /** 以“绕骨骼本地 X 轴摆动 ang 弧度”的增量旋转叠加到静止姿态上（负值 = 肢体向前摆） */
+  function setBoneX(b, ang) { if (!b) return; b.userData.ang = ang; _qBoneDelta.setFromAxisAngle(_axBone, ang); b.quaternion.copy(b.userData.restQ).multiply(_qBoneDelta); }
+  function dampBoneX(b, target, l, dt) { if (!b) return; setBoneX(b, damp(b.userData.ang || 0, target, l, dt)); }
+  function resetTeammatePose() {
+    if (tmBones) for (const k in tmBones) setBoneX(tmBones[k], 0);
+    if (tmModel) { tmModel.rotation.set(0, 0, 0); tmModel.position.y = 0; }
+    if (tmArmL) tmArmL.rotation.x = 0; if (tmArmR) tmArmR.rotation.x = 0;
+  }
+  /** 队友姿态：行走 = 摆腿 + 反向摆臂 + 身体起伏；操作配电箱 = 双臂抬起并小幅摆动；等待 = 自然站立（蒙皮骨骼见 tools/rig_z2_skin.py） */
+  function animTeammate(dt, moving, working, gesturing) {
+    const B = tmBones;
+    if (tmModel) {
+      tmModel.rotation.x = damp(tmModel.rotation.x, moving ? 0.07 : working ? 0.15 : 0, 6, dt);
+      tmModel.position.y = damp(tmModel.position.y, moving ? Math.abs(Math.sin(tmWalk)) * 0.028 : 0, 10, dt);
+    }
+    if (moving) {
+      tmWalk += dt * 6.4;
+      const s = Math.sin(tmWalk);
+      if (B) {
+        dampBoneX(B.legL, -0.5 * s, 22, dt); dampBoneX(B.legR, 0.5 * s, 22, dt);
+        dampBoneX(B.armL, 0.28 * s, 22, dt); dampBoneX(B.armR, -0.28 * s, 22, dt);
+      } else { if (tmArmL) tmArmL.rotation.x = 0.4 * s; if (tmArmR) tmArmR.rotation.x = -0.4 * s; }
+    } else {
+      tmWalk = 0;
+      if (B) {
+        const tgtL = working ? -0.95 + Math.sin(S.t * 8.4) * 0.22 : gesturing ? -0.2 + Math.sin(S.t * 2.6) * 0.06 : 0;
+        const tgtR = working ? -0.8 + Math.sin(S.t * 8.4 + 1.5) * 0.26 : gesturing ? -0.62 + Math.sin(S.t * 3.1) * 0.1 : 0;
+        dampBoneX(B.armL, tgtL, 7, dt); dampBoneX(B.armR, tgtR, 7, dt);
+        dampBoneX(B.legL, 0, 8, dt); dampBoneX(B.legR, 0, 8, dt);
+      } else {
+        if (tmArmL) tmArmL.rotation.x = damp(tmArmL.rotation.x, working ? -1.0 + Math.sin(S.t * 8) * 0.3 : 0, 7, dt);
+        if (tmArmR) tmArmR.rotation.x = damp(tmArmR.rotation.x, working ? -1.0 + Math.sin(S.t * 8 + 1) * 0.3 : 0, 7, dt);
+      }
+    }
+  }
   function fpTick(dt) {
     const p = S.phase;
     if (p === 'corridor') {
       fp.update(dt);
       attachBottle();
-      const nearHall = !P.held && nearBottleHall() && fp.facing(2.5, 1.8, 28, 3.2, 0.25);
-      if (nearHall) setAct('拿起酒瓶');
-      else if (nearHatch()) setAct('出舱');
-      else setAct(null);
+      if (P.stage === 'toEVA') {
+        const nearHall = !P.held && nearBottleHall() && fp.facing(2.5, 1.8, 28, 3.2, 0.25);
+        if (nearHall) setAct('拿起酒瓶');
+        else if (nearHatch()) setAct('出舱');
+        else setAct(null);
+        return;
+      }
+      // —— 出舱归来：A 区走廊 → 远端闸门 → B 区连接通道 → 主控站后门 → 主控站（全程第一人称自己走，无瞬移） ——
+      setAct(null);
+      if (P.stage === 'return') {
+        if (P.retStep < 1 && fp.S.z > 24 && fp.S.z < 27) { P.retStep = 1; toast('走廊里的白色 MOSS 550W 红灯闪了一下……', 2.6); }
+        if (fp.S.z > 43.1) {
+          P.stage = 'passage'; P.retStep = 2;
+          showObj('领航员空间站 · B 区连接通道', '沿通道一直向前，尽头左转进入主控站');
+          toast('进入 B 区连接通道 · 沿地面指示灯前进', 2.6);
+        }
+        return;
+      }
+      if (P.stage === 'passage') {
+        if (fp.S.z < -2.15 && Math.abs(fp.S.x) < 4.6) {
+          P.stage = 'approach';
+          showObj('主控站', '走到 MOSS 面前');
+          toast('主控站 · MOSS 的红色摄像头正对着你', 2.8);
+          sound.blip(300, 0.2, 'sine', 0.08);
+        }
+        return;
+      }
+      if (P.stage === 'approach') { if (fp.S.z < -5.3) beginTalk(); return; }
       return;
     }
     if (p === 'eva') {
-      // 队友自动步骤
+      // 队友自动步骤（队友步行到配电箱约需 6 秒）
       const st = EVA_STEPS[P.evaStep];
       if (st && st.auto) { P.autoT -= dt; if (P.autoT <= 0) evaAdvance(); }
-      // 队友移动与动作
-      let tx = 196.5, tz = 1.5, face = 0.7, working = false;
+      // —— 队友张鹏（NASA Z2 蒙皮）：目标点 / 步行 / 操作 / 站立朝向 ——
+      let tx = 196.5, tz = 1.5, working = false;
+      const nSteps = EVA_STEPS.length;
       if (P.evaStep === 0) { tx = 196.5; tz = 1.5; }
-      else if (P.evaStep === 1) { tx = 188.8; tz = -8; working = true; }
-      else if (P.evaStep === 2) { tx = 188.8; tz = -8; }
-      else if (P.evaStep === 3) { tx = 190.4; tz = -6.6; }
+      else if (P.evaStep === 1 || P.evaStep === 2) { tx = 188.95; tz = -8.0; working = true; }
+      else if (P.evaStep === 3) { tx = 190.7; tz = -6.8; }
+      else { tx = 191.4; tz = -5.6; }
       const dx = tx - teammate.position.x, dz = tz - teammate.position.z, d = Math.hypot(dx, dz);
-      if (d > 0.12) { teammate.position.x += dx / d * Math.min(d, 3.4 * dt); teammate.position.z += dz / d * Math.min(d, 3.4 * dt); teammate.rotation.y = damp(teammate.rotation.y, faceYawTo(dx, dz), 6, dt); }
-      else teammate.rotation.y = damp(teammate.rotation.y, P.evaStep >= 1 && P.evaStep <= 2 ? faceYawTo(187.5 - teammate.position.x, -8 - teammate.position.z) : P.evaStep === 3 ? faceYawTo(0, 1) : face, 5, dt);
-      tmArmR.rotation.x = working ? -1.1 + Math.sin(S.t * 9) * 0.35 : damp(tmArmR.rotation.x, 0, 6, dt);
-      tmArmL.rotation.x = P.evaStep === 3 ? -0.9 + Math.sin(S.t * 3) * 0.25 : 0;
-      if (tmModel) { const lean = working ? 0.30 + Math.sin(S.t * 5) * 0.05 : (P.evaStep === 3 ? 0.16 + Math.sin(S.t * 3) * 0.04 : 0); tmModel.rotation.x = damp(tmModel.rotation.x, lean, 5, dt); tmModel.position.y = damp(tmModel.position.y, Math.abs(Math.sin(S.t * 1.6)) * 0.025, 4, dt); }
-      if (P.evaStep === 4 && nearExitHatch()) { onInteract(); }
+      let moving = 0;
+      if (d > 0.08) {
+        const stepM = Math.min(d, 2.05 * dt);              // 正常步行速度 ≈ 2 m/s（脚步频率与位移匹配，不再滑步）
+        teammate.position.x += dx / d * stepM; teammate.position.z += dz / d * stepM;
+        teammate.rotation.y = dampAngle(teammate.rotation.y, Math.atan2(dx, dz), 6, dt);   // 模型正面为 +Z → yaw = atan2(dx, dz)
+        moving = d > 0.22 ? 1 : 0;
+      } else {
+        let fy = null;
+        if (P.evaStep === 0) fy = Math.atan2(fp.S.x - teammate.position.x, fp.S.z - teammate.position.z);        // 看着玩家
+        else if (P.evaStep <= 2) fy = Math.atan2(187.55 - teammate.position.x, -8 - teammate.position.z);        // 面向配电箱
+        else if (P.evaStep === 3) fy = Math.atan2(fp.S.x - teammate.position.x, fp.S.z - teammate.position.z);  // 看着玩家
+        else fy = Math.atan2(EX - teammate.position.x, 13.4 - teammate.position.z);                               // 望向气闸舱门
+        if (fy !== null && Number.isFinite(fy)) teammate.rotation.y = dampAngle(teammate.rotation.y, fy, 4, dt);
+      }
+      animTeammate(dt, moving, working && P.evaStep <= 2, P.evaStep === 3);
       fp.update(dt);
+      if (P.evaStep >= nSteps) { setAct(nearExitHatch() ? '返回空间站' : null); return; }
       const st2 = EVA_STEPS[P.evaStep];
       if (st2 && !st2.auto) { const near = st2.panel === 'A' ? nearPanelA() : nearPanelB(); setAct(near ? (st2.panel === 'A' ? '扳动操纵杆' : '确认读数') : null); } else setAct(null);
       return;
@@ -713,7 +910,13 @@ export function createChapter4(api, assets) {
       if (P.smashT > 2.0) { P.dim = 1; startLaunch(); }
       return;
     }
-    if (p === 'talk') { /* 固定机位，不移动 */ }
+    if (p === 'talk') {
+      // 对话中：保持第一人称自由转头，但把脚步锁在触发位置（不切换固定机位、不瞬移）
+      fp.S.x = P.talkX; fp.S.z = P.talkZ; fp.S.vx = 0; fp.S.vz = 0;
+      fp.S.keys.f = fp.S.keys.b = fp.S.keys.l = fp.S.keys.r = false; fp.S.joy.x = 0; fp.S.joy.y = 0;
+      fp.update(dt);
+      return;
+    }
   }
 
   /* ============================ 主更新 ============================ */
@@ -722,6 +925,13 @@ export function createChapter4(api, assets) {
     S.t += dt;
     if (P.dim > 0) { P.dim = Math.max(0, P.dim - dt * 2.4); ui.black.style.opacity = P.dim.toFixed(3); }
     if (P.toastT > 0) { P.toastT -= dt; if (P.toastT <= 0) ui.toast.classList.remove('show'); }
+    // EVA 完成后，A 区走廊远端的闸门滑开（指示灯由红变琥珀）
+    if (P.gateOpen && P.gateAnim < 1 && gateFar) {
+      P.gateAnim = Math.min(1, P.gateAnim + dt * 0.75);
+      gateFar.position.x = -2.36 * easeInOut(P.gateAnim);
+      if (gateLamp) { gateLamp.material = M.amber; }
+      if (P.gateAnim >= 1) gateFar.visible = false;
+    }
     const p = S.phase;
     if (p === 'aim' || p === 'ignite' || p === 'failed') {
       if (p === 'failed') { updateCamera(dt); } else aimStep(dt);
@@ -744,7 +954,7 @@ export function createChapter4(api, assets) {
     consoleMats.forEach((m, i) => { if (i % 3 === 0) m.emissive.setHex(0xffb040); });
     ui.item.classList.add('hidden');
     goCorridor(true);
-    toast('登上领航员空间站 · 主控站已被 MOSS 封锁，先沿走廊前进', 3);
+    toast('登上领航员空间站 · 主控站已被 MOSS 封锁，先沿走廊去气闸舱门出舱', 3);
   }
   function exit() {
     active = false; S.phase = 'idle'; sound.silence(); fp.setEnabled(false);
@@ -783,7 +993,7 @@ export function createChapter4(api, assets) {
     enter: enterWrapped, exit: exitWrapped, update,
     resize() { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); },
     _debug: {
-      get S() { return S; }, get P() { return P; }, fp, keys, advanceDialogue, onInteract, chooseMode: null, goCorridor, goEVA, goTalk, startLaunch, evaAdvance, pickBottle, startSmash, aimStep: (dt) => aimStep(dt),
+      get S() { return S; }, get P() { return P; }, fp, keys, advanceDialogue, onInteract, chooseMode: null, goCorridor, goCorridorReturn, goEVA, goTalk: beginTalk, beginTalk, startLaunch, evaAdvance, pickBottle, startSmash, get gateFar() { return gateFar; }, get tmBones() { return tmBones; }, aimStep: (dt) => aimStep(dt),
       setPointer: (x, y) => { S.ptrX = x; S.ptrY = y; S.usePtr = true; }, get camera() { return camera; }, get scene() { return scene; }, get jupiter() { return jupiter; }, get station() { return station; }, get moss() { return moss; }, get mossEyeWorld() { return MOSS_EYE_W.clone(); }, get mossHall() { return mossHall; }, get teammate() { return teammate; }, get interior() { return interior; }, get evaGrp() { return evaGrp; },
     },
   };

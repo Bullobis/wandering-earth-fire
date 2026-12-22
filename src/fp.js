@@ -3,7 +3,7 @@
    · three.js 官方 PointerLockControls（three/addons/controls/PointerLockControls.js）的 Pointer Lock 视角方案
    · 开源宇航员月面行走项目 lunar-walk（MIT，github.com/hh-hang/lunar-walk）的第一人称 + 移动端虚拟摇杆思路
    功能：键盘 WASD 行走、鼠标 Pointer Lock（不可用时退化为拖拽）转视角、
-        触屏左半屏虚拟摇杆移动 + 右半屏拖动转视角、AABB 走廊/房间碰撞、E 键 / 交互按钮触发回调
+        触屏左半屏虚拟摇杆移动 + 右半屏拖动转视角、AABB 走廊/房间碰撞（支持多段矩形并集 rooms，供 L 形连接通道使用）、E 键 / 交互按钮触发回调
    ========================================================================= */
 import * as THREE from 'three';
 
@@ -14,7 +14,7 @@ export function createFP({ camera, dom, eye = EYE, speed = 4.4, runMul = 1.55, l
     eyeH: eye,
     yaw: 0, pitch: 0, x: 0, z: 0, vx: 0, vz: 0, bobT: 0, bob: 0, moving: 0,
     enabled: false, locked: false, dragging: false, lastX: 0, lastY: 0,
-    bounds: { minX: -1000, maxX: 1000, minZ: -1000, maxZ: 1000 }, blockers: [], radius: 0.36,
+    bounds: { minX: -1000, maxX: 1000, minZ: -1000, maxZ: 1000 }, blockers: [], rooms: null, radius: 0.36,
     onInteract: null, keys: { f: false, b: false, l: false, r: false, run: false },
     joy: { id: null, ox: 0, oy: 0, x: 0, y: 0 }, look: { id: null, x: 0, y: 0 },
   };
@@ -29,14 +29,19 @@ export function createFP({ camera, dom, eye = EYE, speed = 4.4, runMul = 1.55, l
     for (const k in S.keys) S.keys[k] = false; S.joy.id = null; S.joy.x = 0; S.joy.y = 0; S.look.id = null;
     apply(0);
   }
-  function setWorld(bounds, blockers) { if (bounds) S.bounds = bounds; if (blockers) S.blockers = blockers; }
+  /** rooms（可选）：若干可走矩形并集 [{x1,x2,z1,z2}]，用于 L 形/多段连通的走廊；传 null 则回到单矩形 bounds+blockers 模式 */
+  function setWorld(bounds, blockers, rooms) { if (bounds) S.bounds = bounds; if (blockers) S.blockers = blockers; S.rooms = rooms && rooms.length ? rooms : null; }
   function setEnabled(on) {
     S.enabled = !!on;
     if (!on) { for (const k in S.keys) S.keys[k] = false; S.joy.id = null; S.joy.x = S.joy.y = 0; S.look.id = null; S.dragging = false; if (document.pointerLockElement === dom) { try { document.exitPointerLock(); } catch (e) {} } }
   }
   function blocked(x, z) {
     const b = S.bounds, r = S.radius;
-    if (x < b.minX + r || x > b.maxX - r || z < b.minZ + r || z > b.maxZ - r) return true;
+    if (S.rooms) {
+      let ok = false;
+      for (const q of S.rooms) { if (x > q.x1 + r && x < q.x2 - r && z > q.z1 + r && z < q.z2 - r) { ok = true; break; } }
+      if (!ok) return true;
+    } else if (x < b.minX + r || x > b.maxX - r || z < b.minZ + r || z > b.maxZ - r) return true;
     for (const k of S.blockers) if (x > k.x1 - r && x < k.x2 + r && z > k.z1 - r && z < k.z2 + r) return true;
     return false;
   }

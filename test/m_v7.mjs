@@ -1,0 +1,21 @@
+import { chromium } from 'playwright-core';
+import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
+const file = resolve('../流浪地球-火种.html');
+const browser = await chromium.launch({ executablePath: '/usr/local/bin/chromium', headless: true, args: ['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'] });
+const ctx = await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 });
+const page = await ctx.newPage();
+const errors = []; page.on('pageerror', e => errors.push(e.message));
+await page.goto(pathToFileURL(file).href, { waitUntil: 'load', timeout: 120000 });
+await page.waitForFunction(() => window.__app && window.__app.app.screen === 'title', null, { timeout: 120000 });
+await page.evaluate(() => { __app.gainUnlock(4); __app.playNow(3); });
+await page.waitForFunction(() => window.__app.app.screen === 'play' && window.__app.app.chapters[3], null, { timeout: 180000 });
+await page.waitForTimeout(1500);
+const info = await page.evaluate(() => { const d = __app.app.chapters[3]._debug; return { touch: document.body.classList.contains('touch-device'), compact: document.body.classList.contains('compact'), phase: d.P.phase, fp: !!d.fp }; });
+await page.screenshot({ path: resolve('./shots/v7/m1-corridor.png'), timeout: 120000 });
+// 走到主控站门口的第一人称对话(手机横屏)
+await page.evaluate(() => { const ch = __app.app.chapters[3], d = ch._debug, fp = d.fp; d.goCorridorReturn(); d.P.stage = 'approach'; fp.setPose(0, -5.7, 0, 0.02); ch.update(0.05); });
+await page.waitForTimeout(1500);
+await page.screenshot({ path: resolve('./shots/v7/m2-talk.png'), timeout: 120000 });
+console.log(JSON.stringify(info)); console.log('ERRORS', errors.length ? errors : 'none');
+await browser.close();
